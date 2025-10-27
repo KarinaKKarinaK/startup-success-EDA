@@ -8,9 +8,9 @@ df.head()
 df.info()
 df.isna().mean().sort_values(ascending=False)
 
-# Cleaning data
-# Money columns → numeric
+# Cleaning data ====================================
 
+# Money columns → numeric
 def clean_money_data(x: str | float) -> float:
     """
     Convert money strings like '$2.5M', '€800K', '1.3B' into numeric USD-ish float in millions.
@@ -33,3 +33,18 @@ def clean_money_data(x: str | float) -> float:
         return float(x) / 1e6
     except:
         return np.nan
+
+# cleaning money data
+df['funding_millions'] = df['funding_amount'].apply(clean_money_data)
+# dates  --> to datetime
+df['round_date'] = pd.to_datetime(df['round_date'], errors='coerce')
+df['founded_year'] = pd.to_datetime(df['founded_year'], errors='coerce')
+# funding year as an int
+df['founded_year'] = pd.to_numeric(df['founded_year'], errors='coerce')
+# standardize categories -> lowercase + strip
+df['industry'] = df['industry'].str.lower().str.strip()
+df['location'] = df['location'].str.title().str.strip()
+df['round_type'] = df['round_type'].str.title().str.strip()
+
+
+# Feature Engineering =============================================
