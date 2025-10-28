@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 plt.style.use('default')
-df = pd.read_csv("/data/startup-success-fail-dataset.csv")
+df = pd.read_csv("data/big_startup_secsees_dataset.csv")
 df.head()
 df.info()
 df.isna().mean().sort_values(ascending=False)
@@ -34,17 +34,70 @@ def clean_money_data(x: str | float) -> float:
     except:
         return np.nan
 
-# cleaning money data
-df['funding_millions'] = df['funding_amount'].apply(clean_money_data)
-# dates  --> to datetime
-df['round_date'] = pd.to_datetime(df['round_date'], errors='coerce')
-df['founded_year'] = pd.to_datetime(df['founded_year'], errors='coerce')
-# funding year as an int
-df['founded_year'] = pd.to_numeric(df['founded_year'], errors='coerce')
-# standardize categories -> lowercase + strip
-df['industry'] = df['industry'].str.lower().str.strip()
-df['location'] = df['location'].str.title().str.strip()
-df['round_type'] = df['round_type'].str.title().str.strip()
+# ----- normalize & map columns from this CSV to names used below -----
+rename_map = {}
+if 'name' in df.columns:
+    rename_map['name'] = 'startup_name'
+if 'funding_total_usd' in df.columns:
+    rename_map['funding_total_usd'] = 'funding_total_usd'
+if 'founded_at' in df.columns:
+    rename_map['founded_at'] = 'founded_at'
+if 'first_funding_at' in df.columns:
+    rename_map['first_funding_at'] = 'first_funding_at'
+if 'category_list' in df.columns:
+    rename_map['category_list'] = 'industry'
+if 'city' in df.columns:
+    rename_map['city'] = 'city'
+if 'funding_rounds' in df.columns:
+    rename_map['funding_rounds'] = 'funding_rounds'
+
+if rename_map:
+    df = df.rename(columns=rename_map)
+
+# funding_millions: prefer numeric funding_total_usd (already aggregated per company in this CSV)
+if 'funding_total_usd' in df.columns:
+    df['funding_millions'] = pd.to_numeric(df['funding_total_usd'], errors='coerce') / 1e6
+elif 'funding_amount' in df.columns:
+    # fall back to the original money-string parser
+    df['funding_millions'] = df['funding_amount'].apply(clean_money_data)
+else:
+    df['funding_millions'] = np.nan
+
+# dates  --> to datetime (use first_funding_at if available)
+if 'first_funding_at' in df.columns:
+    df['round_date'] = pd.to_datetime(df['first_funding_at'], errors='coerce')
+elif 'round_date' in df.columns:
+    df['round_date'] = pd.to_datetime(df['round_date'], errors='coerce')
+else:
+    df['round_date'] = pd.NaT
+
+# founded_year: extract year from founded_at when available
+if 'founded_at' in df.columns:
+    df['founded_year'] = pd.to_datetime(df['founded_at'], errors='coerce').dt.year
+elif 'founded_year' in df.columns:
+    df['founded_year'] = pd.to_datetime(df['founded_year'], errors='coerce').dt.year
+else:
+    df['founded_year'] = np.nan
+
+# standardize categories -> lowercase + strip (take first category if multiple)
+if 'industry' in df.columns:
+    df['industry'] = df['industry'].astype(str).str.split('|').str[0].str.lower().str.strip()
+else:
+    df['industry'] = np.nan
+
+# location: prefer city, then region, then country code
+if 'city' in df.columns:
+    df['location'] = df['city'].fillna(df.get('region', np.nan)).fillna(df.get('country_code', np.nan)).astype(str).str.title().str.strip()
+else:
+    df['location'] = df.get('region', df.get('country_code', np.nan))
+    df['location'] = df['location'].astype(str).str.title().str.strip()
+
+# round_type not available in this CSV; derive a numeric level from funding_rounds when possible
+if 'funding_rounds' in df.columns:
+    df['round_level'] = pd.to_numeric(df['funding_rounds'], errors='coerce').fillna(0).astype(int).clip(0,6)
+else:
+    # keep possibility of mapping from a textual round_type later if present
+    df['round_level'] = np.nan
 
 
 # Feature Engineering =============================================
@@ -53,8 +106,18 @@ df['round_type'] = df['round_type'].str.title().str.strip()
 funding_agg = (df.groupby('startup_name')['funding_millions'].sum().rename('total_funding_millions').reset_index())
 
 # how many rounds the startup reached
-round_order = {'Pre-Seed':0, 'Seed':1, 'Series A':2, 'Series B':3, 'Series C':4, 'Series D':5, 'Ipo':6}
-df['round_level'] = df['round_type'].map(round_order)
+# Derive a numeric round_level safely. Prefer any pre-computed 'round_level' (e.g. from funding_rounds).
+if ('round_level' not in df.columns) or df['round_level'].isnull().all():
+    if 'round_type' in df.columns:
+        round_order = {'Pre-Seed':0, 'Seed':1, 'Series A':2, 'Series B':3, 'Series C':4, 'Series D':5, 'Ipo':6}
+        df['round_level'] = df['round_type'].map(round_order)
+    elif 'funding_rounds' in df.columns:
+        df['round_level'] = pd.to_numeric(df['funding_rounds'], errors='coerce').fillna(0).astype(int).clip(0,6)
+    else:
+        df['round_level'] = np.nan
+else:
+    # coerce to integer range [0,6]
+    df['round_level'] = pd.to_numeric(df['round_level'], errors='coerce').fillna(0).astype(int).clip(0,6)
 
 max_round = (df.groupby('startup_name')['round_level'].max().rename('max_round_level').reset_index())
 
