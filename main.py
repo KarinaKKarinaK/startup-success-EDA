@@ -114,7 +114,7 @@ plt.show()
 
 #Bivariate EDA (relationships)==============================
 
-# Funding vs. success
+# Funding vs success
 company_level.boxplot(
     column='total_funding_millions',
     by='successful'
@@ -123,4 +123,42 @@ plt.title("Total Funding vs Success")
 plt.suptitle("")
 plt.xlabel("Successful (True/False)")
 plt.ylabel("Total funding (M USD)")
+plt.show()
+
+
+# Industry vs success rate
+success_rate_by_industry = (
+    company_level
+    .groupby('industry')['successful']
+    .mean()
+    .sort_values(ascending=False)
+    .head(10)
+)
+success_rate_by_industry.plot(kind='bar', rot=45)
+plt.ylabel("Share of startups marked successful")
+plt.title("Success Rate by Industry")
+plt.show()
+
+# Geograph/location vs success
+success_by_location = (
+    company_level
+    .groupby('location')['successful']
+    .mean()
+    .sort_values(ascending=False)
+    .head(10)
+)
+success_by_location.plot(kind='bar', rot=45)
+plt.ylabel("Success probability")
+plt.title("Which locations produce startups that survive to Series C+?")
+plt.show()
+
+# Does speed matter?
+company_level.boxplot(
+    column='months_to_first_check',
+    by='successful'
+)
+plt.title("Time to First Funding vs Success")
+plt.suptitle("")
+plt.xlabel("Successful (True/False)")
+plt.ylabel("Months from founding to first check")
 plt.show()
