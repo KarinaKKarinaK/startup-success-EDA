@@ -48,3 +48,79 @@ df['round_type'] = df['round_type'].str.title().str.strip()
 
 
 # Feature Engineering =============================================
+
+#total funding per startup
+funding_agg = (df.groupby('startup_name')['funding_millions'].sum().rename('total_funding_millions').reset_index())
+
+# how many rounds the startup reached
+round_order = {'Pre-Seed':0, 'Seed':1, 'Series A':2, 'Series B':3, 'Series C':4, 'Series D':5, 'Ipo':6}
+df['round_level'] = df['round_type'].map(round_order)
+
+max_round = (df.groupby('startup_name')['round_level'].max().rename('max_round_level').reset_index())
+
+# Speed to raise: if data has founding year + round dates
+first_round = (
+    df.sort_values('round_date')
+      .groupby('startup_name')
+      .first()[['round_date']]
+      .rename(columns={'round_date':'first_round_date'})
+      .reset_index()
+)
+
+# merge back founding year
+company_meta = df[['startup_name','founded_year','industry','location']].drop_duplicates()
+company_level = company_meta.merge(funding_agg, on='startup_name', how='left')
+company_level = company_level.merge(max_round, on='startup_name', how='left')
+company_level = company_level.merge(first_round, on='startup_name', how='left')
+
+# compute time-to-first-funding (in months)
+company_level['founded_year_dt'] = pd.to_datetime(company_level['founded_year'], format='%Y', errors='coerce')
+company_level['months_to_first_check'] = (
+    (company_level['first_round_date'] - company_level['founded_year_dt'])
+    .dt.days / 30.0
+)
+
+# Success label
+# => Pick a definition and create a boolean
+# Examples: Success = raised Series C or later
+company_level['successful'] = company_level['max_round_level'] >= 4
+
+# Success = total_funding_millions >= 100
+company_level['successful_alt'] = company_level['total_funding_millions'] >= 100
+
+# Univariate EDA (distributions)==============================
+
+# Questions to answer:
+# Which industries appear most?
+# Which locations dominate?
+# Typical total funding?
+
+# Industries by count
+industry_counts = (
+    company_level['industry']
+    .value_counts()
+    .head(10)
+)
+industry_counts.plot(kind='bar', rot=45)
+plt.title("Top 10 Startup Industries by Count")
+plt.ylabel("Number of startups")
+plt.show()
+
+#Funding distribution
+company_level['total_funding_millions'].plot(kind='hist', bins=40)
+plt.xlabel("Total funding (millions USD)")
+plt.title("Distribution of Total Funding")
+plt.show()
+
+#Bivariate EDA (relationships)==============================
+
+# Funding vs. success
+company_level.boxplot(
+    column='total_funding_millions',
+    by='successful'
+)
+plt.title("Total Funding vs Success")
+plt.suptitle("")
+plt.xlabel("Successful (True/False)")
+plt.ylabel("Total funding (M USD)")
+plt.show()
